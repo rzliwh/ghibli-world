@@ -20,6 +20,7 @@
   #top { position: fixed; right: 16px; top: 14px; padding: 6px 12px; font-size: 12px; color: #3b4a3f; user-select: none; }
   #top span { opacity: 0.7; margin-left: 8px; }
   .nohud #hud, .nohud #top { display: none; }
+  .touch #hud { display: none; }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(#8fc4ee, #d8ecf7 60%, #a9d08a); transition: opacity 0.8s ease; z-index: 10; }
   #loading.hide { opacity: 0; pointer-events: none; }
@@ -35,7 +36,7 @@
   <h1>湖畔冰川 · 漫游指南</h1>
   <div><b>W</b><b>A</b><b>S</b><b>D</b> 移动　<b>鼠标拖拽</b> 360° 环视</div>
   <div><b>空格</b>/<b>E</b> 上升　<b>C</b>/<b>Q</b> 下降　<b>F</b> 行走 ⇄ 飞行</div>
-  <div><b>Shift</b> 加速　<b>滚轮</b> 调速　<b>P</b> 笔触开关　<b>H</b> 隐藏面板</div>
+  <div><b>Shift</b> 加速　<b>P</b> 笔触开关　<b>H</b> 隐藏面板</div>
   <div><b id="snd">点击画面开启声音</b>　<b>-</b><b>=</b> 音量</div>
   <div>传送：<b>1</b>草原 <b>2</b>栈桥 <b>3</b>湖心岛 <b>4</b>小屋 <b>5</b>冰川顶 <b>6</b>高空</div>
   <div class="dim">触屏：左半屏拖动 = 移动，右半屏拖动 = 环视</div>

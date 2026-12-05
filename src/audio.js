@@ -202,7 +202,11 @@ export function createAudio(world, controls) {
   }
 
   function update(dt) {
-    if (!ctx || ctx.state !== 'running') return;
+    if (!ctx) return;
+    if (ctx.state !== 'running') {
+      if (started) { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+      return;
+    }
     const t = ctx.currentTime, s = controls.st;
     const speed = Math.hypot(s.vel.x, s.vel.z);
     const flying = s.mode === 'fly';
@@ -274,7 +278,16 @@ export function createAudio(world, controls) {
   function unlock() {
     if (!AC) return false;
     if (!ctx) init();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state !== 'running') {
+      const p = ctx.resume();
+      if (p && p.catch) p.catch(() => {});
+      // iOS / 微信内置浏览器：播放一个静音片段强制启动音频管线
+      try {
+        const b = ctx.createBuffer(1, 1, 22050);
+        const s = ctx.createBufferSource();
+        s.buffer = b; s.connect(ctx.destination); s.start(0);
+      } catch (e) {}
+    }
     started = true;
     return true;
   }

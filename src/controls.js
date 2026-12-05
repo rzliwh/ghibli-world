@@ -4,7 +4,7 @@ import { HALF, HOUSE } from './world.js';
 
 export function createControls(camera, dom, world, teleports) {
   const st = {
-    mode: 'walk', yaw: 0, pitch: 0, speedMul: 1,
+    mode: 'walk', yaw: 0, pitch: 0,
     pos: new THREE.Vector3(), vel: new THREE.Vector3(), groundY: 0,
   };
   const keys = {};
@@ -53,10 +53,6 @@ export function createControls(camera, dom, world, teleports) {
   };
   dom.addEventListener('pointerup', end);
   dom.addEventListener('pointercancel', end);
-  dom.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    st.speedMul = Math.max(0.2, Math.min(8, st.speedMul * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-  }, { passive: false });
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function teleport(t) {
@@ -79,7 +75,7 @@ export function createControls(camera, dom, world, teleports) {
     if (st.mode === 'fly') {
       fwd.set(-sy * cp, sp, -cy * cp);
       right.set(cy, 0, -sy);
-      const sp2 = 26 * st.speedMul * (fast ? 3.2 : 1);
+      const sp2 = 26 * (fast ? 3.2 : 1);
       wish.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, r);
       wish.y += up;
       if (wish.lengthSq() > 1) wish.normalize();
@@ -87,7 +83,7 @@ export function createControls(camera, dom, world, teleports) {
     } else {
       fwd.set(-sy, 0, -cy);
       right.set(cy, 0, -sy);
-      const sp2 = 7.5 * st.speedMul * (fast ? 2.8 : 1);
+      const sp2 = 7.5 * (fast ? 2.8 : 1);
       wish.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, r);
       if (wish.lengthSq() > 1) wish.normalize();
       wish.multiplyScalar(sp2);

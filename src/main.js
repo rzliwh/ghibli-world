@@ -122,7 +122,12 @@ async function main() {
   resize();
   applyQuality();
 
-  // 音频：首次点击/按键后解锁（浏览器自动播放策略）
+  // 触屏设备：隐藏漫游指南面板（左半屏移动 / 右半屏环视，自己摸索）
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  if (coarse) document.body.classList.add('touch');
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, { passive: true });
+
+  // 音频：首次交互后解锁（浏览器自动播放策略）。触屏要在 touchend / click / pointerup 才算用户激活
   const audio = createAudio(world, controls);
   const unlock = () => {
     if (audio.unlock()) {
@@ -130,8 +135,9 @@ async function main() {
       if (el) el.textContent = audio.muted ? 'M 开启声音' : 'M 静音';
     }
   };
-  window.addEventListener('pointerdown', unlock);
-  window.addEventListener('keydown', unlock);
+  for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(ev, unlock, { passive: true });
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyP') { paintOn = !paintOn; applyQuality(); }
@@ -178,7 +184,7 @@ async function main() {
       $('fps').textContent = Math.round(1 / avg) + ' FPS';
       if (warm > 4 && avg > 0.042 && qi < Q.length - 1 && !params.get('q')) { qi++; resize(); applyQuality(); warm = 2; }
     }
-    $('mode').textContent = (controls.st.mode === 'fly' ? '飞行' : '行走') + ' · 速度 x' + controls.st.speedMul.toFixed(1);
+    $('mode').textContent = controls.st.mode === 'fly' ? '飞行' : '行走';
   }
 
   $('loading').querySelector('span').textContent = '正在编译着色器…';
