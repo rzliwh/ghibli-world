@@ -65,6 +65,16 @@ async function main() {
 
   const post = createPost(renderer);
 
+  // 触屏设备：隐藏漫游指南面板（左半屏移动 / 右半屏环视，自己摸索）+ 启用省电配置
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  let mobile = !!coarse;
+  const applyMobile = () => { document.body.classList.add('touch'); };
+  if (mobile) applyMobile();
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && !mobile) { mobile = true; applyMobile(); resize(); applyQuality(); }
+  }, { passive: true });
+
+
   // 传送点
   const hp = { x: HOUSE.x + Math.sin(HOUSE.rot) * 17, z: HOUSE.z + Math.cos(HOUSE.rot) * 17 };
   const teleports = [
@@ -92,18 +102,26 @@ async function main() {
   if (params.get('hud') === '0') document.body.classList.add('nohud');
 
   // 画质档位
-  const Q = [
+  const Q_PC = [
     { pr: 2.0, g: 1.0, paint: 1.0 },
     { pr: 1.5, g: 0.7, paint: 1.0 },
     { pr: 1.0, g: 0.45, paint: 0.9 },
     { pr: 0.75, g: 0.28, paint: 0.7 },
   ];
+  const Q_MOBILE = [
+    { pr: 1.5, g: 0.7, paint: 1.0 },
+    { pr: 1.25, g: 0.55, paint: 1.0 },
+    { pr: 1.0, g: 0.4, paint: 0.9 },
+    { pr: 0.8, g: 0.28, paint: 0.75 },
+  ];
+  const Q = mobile ? Q_MOBILE : Q_PC;
   let qi = params.get('q') ? parseInt(params.get('q'), 10) : 0;
   const size = new THREE.Vector2();
   function applyQuality() {
     const q = Q[qi];
     grassNear.geometry.instanceCount = Math.floor(grassNear.userData.fullCount * q.g);
     grassFar.geometry.instanceCount = Math.floor(grassFar.userData.fullCount * q.g);
+    world.setLowDetail(mobile && qi >= 3);
     for (const f of [flNear5, flNear6]) f.geometry.instanceCount = Math.floor(f.userData.fullCount * Math.max(q.g, 0.5));
     post.finalMat.uniforms.uPaint.value = q.paint * (paintOn ? 1 : 0.25);
   }
@@ -121,11 +139,6 @@ async function main() {
   window.addEventListener('resize', resize);
   resize();
   applyQuality();
-
-  // 触屏设备：隐藏漫游指南面板（左半屏移动 / 右半屏环视，自己摸索）
-  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  if (coarse) document.body.classList.add('touch');
-  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, { passive: true });
 
   // 音频：首次交互后解锁（浏览器自动播放策略）。触屏要在 touchend / click / pointerup 才算用户激活
   const audio = createAudio(world, controls);
@@ -153,7 +166,9 @@ async function main() {
 
   const hideList = [grassNear, grassFar, flNear5, flNear6, flFar5, flFar6, smoke, petals];
   const boatY = boat.position.y;
-  let last = performance.now(), acc = 0, n = 0, warm = 0, fpsT = 0;
+  let last = performance.now(), acc = 0, n = 0, warm = 0, frameNo = 0;
+  let lastRender = 0, lastMove = 0;
+  const lastPos = new THREE.Vector3(1e9, 0, 0), lastQuat = new THREE.Quaternion(), lastFocus = new THREE.Vector3(1e9, 0, 0);
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -165,24 +180,44 @@ async function main() {
     controls.update(dt);
     audio.update(dt);
     camera.updateMatrixWorld();
+
+    // 相机有没有动：决定要不要重画倒影/阴影，也决定是否算"空闲"
+    const moved = camera.position.distanceToSquared(lastPos) > 1e-4
+      || Math.abs(camera.quaternion.dot(lastQuat)) < 0.999999;
+    if (moved) lastMove = now;
+
+    // 手机：30 FPS 上限；站着不动超过 1 秒降到 20 FPS（画面几乎静止，省电不省体验）
+    if (mobile) {
+      const gap = now - lastMove > 1000 ? 50 : 33;
+      if (now - lastRender < gap - 1) return;
+    }
+    const rdt = (now - lastRender) / 1000;
+    lastRender = now;
+    lastPos.copy(camera.position); lastQuat.copy(camera.quaternion);
+
     shared.uCamXZ.value.set(camera.position.x, camera.position.z);
     sky.position.copy(camera.position);
     clouds.rotation.y = t * 0.0012;
     boat.position.y = boatY + Math.sin(t * 1.1) * 0.05;
     boat.rotation.z = Math.sin(t * 0.9) * 0.035;
     boat.rotation.x = Math.sin(t * 0.7 + 1) * 0.02;
-    lights.update(camera);
 
-    renderer.shadowMap.needsUpdate = true;
-    water.updateReflection(renderer, scene, camera, hideList, size);
+    // 阴影只在焦点移动时重画；倒影只在相机移动时重画（画面无差别）
+    const focus = lights.update(camera);
+    if (focus.distanceToSquared(lastFocus) > 0.01 || frameNo % 90 === 0) {
+      renderer.shadowMap.needsUpdate = true;
+      lastFocus.copy(focus);
+    }
+    if (moved || frameNo % 8 === 0) water.updateReflection(renderer, scene, camera, hideList, size, 0.6);
+    frameNo++;
     post.render(scene, camera);
 
     // FPS 与自适应降档
-    warm += dt; acc += dt; n++; fpsT += dt;
-    if (n >= 45) {
+    warm += rdt; acc += rdt; n++;
+    if (n >= 30) {
       const avg = acc / n; acc = 0; n = 0;
       $('fps').textContent = Math.round(1 / avg) + ' FPS';
-      if (warm > 4 && avg > 0.042 && qi < Q.length - 1 && !params.get('q')) { qi++; resize(); applyQuality(); warm = 2; }
+      if (warm > 4 && avg > 0.045 && qi < Q.length - 1 && !params.get('q')) { qi++; resize(); applyQuality(); warm = 2; }
     }
     $('mode').textContent = controls.st.mode === 'fly' ? '飞行' : '行走';
   }

@@ -61,9 +61,6 @@ export function createAudio(world, controls) {
     };
     layers.wind = mk('lowpass', 500, 0.6, amb);
     layers.rustle = mk('bandpass', 4200, 0.7, sfx);
-    layers.water = mk('bandpass', 900, 0.6, amb);
-    layers.waterPan = panner();
-    layers.water.g.disconnect(); layers.water.g.connect(layers.waterPan); layers.waterPan.connect(amb);
     layers.ice = mk('bandpass', 1700, 0.7, amb);
     layers.icePan = panner();
     layers.ice.g.disconnect(); layers.ice.g.connect(layers.icePan); layers.icePan.connect(amb);
@@ -74,12 +71,13 @@ export function createAudio(world, controls) {
     const t = ctx.currentTime;
     const s = ctx.createBufferSource(); s.buffer = noiseBuf;
     const f = filt(P.type, P.f * (0.9 + Math.random() * 0.2), P.q);
+    const dur = P.dur * 2; // 动作音效长度 ×2
     const g = gain(0);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(P.gain * strength, t + P.atk);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + P.atk + P.dur);
+    g.gain.linearRampToValueAtTime(P.gain * strength, t + P.atk * 1.5);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + P.atk * 1.5 + dur);
     s.connect(f); f.connect(g); g.connect(dest || bus);
-    s.start(t, Math.random() * (noiseBuf.duration - P.dur - 0.3), P.atk + P.dur + 0.05);
+    s.start(t, Math.random() * (noiseBuf.duration - dur - 0.4), P.atk * 1.5 + dur + 0.05);
     if (P.thump) {
       const o = ctx.createOscillator(); o.type = 'sine';
       o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.07);
@@ -106,9 +104,9 @@ export function createAudio(world, controls) {
     const g = gain(0);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.linearRampToValueAtTime(0.13 * strength, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.60);
     s.connect(f); f.connect(g); g.connect(sfx);
-    s.start(t, Math.random() * (noiseBuf.duration - 0.6), 0.35);
+    s.start(t, Math.random() * (noiseBuf.duration - 0.8), 0.65);
 
     const o = ctx.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.09);
@@ -123,9 +121,9 @@ export function createAudio(world, controls) {
     const g2 = gain(0);
     g2.gain.setValueAtTime(0.0001, t + 0.06);
     g2.gain.linearRampToValueAtTime(0.05 * strength, t + 0.11);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.88);
     s2.connect(f2); f2.connect(g2); g2.connect(sfx);
-    s2.start(t + 0.06, Math.random() * 3, 0.42);
+    s2.start(t + 0.06, Math.random() * 3, 0.86);
   }
 
   function iceCrack(strength) {
@@ -191,16 +189,6 @@ export function createAudio(world, controls) {
     const i = clamp(Math.round((x + HALF) / CELL), 0, N - 1), j = clamp(Math.round((z + HALF) / CELL), 0, N - 1);
     return world.tColor.image.data[(j * N + i) * 4 + 3] / 255;
   }
-  function shorePoint(x, z) {
-    let a = 0, b = 1;
-    if (lakeD(x, z) < 0.94) return { x, z, inside: true };
-    for (let i = 0; i < 14; i++) {
-      const m = (a + b) / 2;
-      if (lakeD(x + (LAKE.x - x) * m, z + (LAKE.z - z) * m) > 0.94) a = m; else b = m;
-    }
-    return { x: x + (LAKE.x - x) * b, z: z + (LAKE.z - z) * b, inside: false };
-  }
-
   function update(dt) {
     if (!ctx) return;
     if (ctx.state !== 'running') {
@@ -232,7 +220,7 @@ export function createAudio(world, controls) {
     // 脚步
     if (!airborne && speed > 0.6) {
       stride += speed * dt;
-      const len = speed > 12 ? 1.55 : 0.78;
+      const len = speed > 12 ? 3.1 : 1.56;
       if (stride > len) { stride = 0; foot = 1 - foot; step(surf, (foot ? 1 : 0.85) * (speed > 12 ? 1.15 : 1)); }
     }
 
@@ -254,13 +242,6 @@ export function createAudio(world, controls) {
       burst(P, 1 - gd / 320, amb, pn);
     }
 
-    // 湖水拍岸
-    const sp = shorePoint(s.pos.x, s.pos.z);
-    const wd = Math.hypot(sp.x - s.pos.x, sp.z - s.pos.z);
-    const wgain = Math.pow(clamp(1 - wd / 150, 0, 1), 1.4) * 0.2;
-    const wave = 0.55 + 0.30 * Math.sin(t * 1.25) + 0.15 * Math.sin(t * 2.9 + 1.3);
-    layers.water.g.gain.setTargetAtTime(wgain * wave, t, 0.12);
-    if (layers.waterPan.pan) layers.waterPan.pan.setTargetAtTime(px(sp.x, sp.z), t, 0.2);
     // 冰前低沉的冰水声
     const ig = Math.pow(clamp(1 - gd / 380, 0, 1), 1.5) * 0.035;
     layers.ice.g.gain.setTargetAtTime(ig, t, 0.3);

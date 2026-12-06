@@ -150,6 +150,7 @@ export function createLights(scene, shared) {
     sun.target.position.copy(focus);
     sun.position.copy(focus).addScaledVector(sunDir, 420);
     sun.target.updateMatrixWorld();
+    return focus;
   }
   return { sun, hemi, update };
 }

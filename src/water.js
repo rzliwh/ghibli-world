@@ -97,8 +97,9 @@ export function createWater(world, shared) {
   const rot = new THREE.Matrix4(), plane = new THREE.Plane(), clip = new THREE.Vector4(), qv = new THREE.Vector4();
   const upN = new THREE.Vector3(0, 1, 0);
 
-  function updateReflection(renderer, scene, camera, hideList, size) {
-    rt.setSize(Math.max(8, Math.floor(size.x * 0.6)), Math.max(8, Math.floor(size.y * 0.6)));
+  function updateReflection(renderer, scene, camera, hideList, size, scale) {
+    const k = scale || 0.6;
+    rt.setSize(Math.max(8, Math.floor(size.x * k)), Math.max(8, Math.floor(size.y * k)));
     camPos.setFromMatrixPosition(camera.matrixWorld);
     if (camPos.y <= WATER_Y + 0.05) return;
     rot.extractRotation(camera.matrixWorld);

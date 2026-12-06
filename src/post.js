@@ -105,6 +105,10 @@ export function createPost(renderer) {
       }`,
   });
 
+  function setSamples(n) {
+    if (rtScene.samples !== n) { rtScene.samples = n; rtScene.dispose(); }
+  }
+
   function setSize(w, h) {
     rtScene.setSize(w, h);
     const bw = Math.max(4, Math.floor(w / 4)), bh = Math.max(4, Math.floor(h / 4));
@@ -138,5 +142,5 @@ export function createPost(renderer) {
     renderer.render(scene, cam);
   }
 
-  return { setSize, render, finalMat, rtScene };
+  return { setSize, setSamples, render, finalMat, rtScene };
 }

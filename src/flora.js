@@ -391,7 +391,7 @@ export function createTrees(world, shared) {
     return { round, conifer };
   }
 
-  function buildInst(recs, geo, mat, cast) {
+  function buildInst(recs, geo, mat, cast, cull) {
     const mesh = new THREE.InstancedMesh(geo, mat, recs.length);
     recs.forEach((r, i) => {
       dummy.position.set(r.x, r.y, r.z);
@@ -406,10 +406,11 @@ export function createTrees(world, shared) {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.castShadow = cast; mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
+    mesh.frustumCulled = !!cull;
+    if (cull) mesh.computeBoundingSphere();
     return mesh;
   }
-  function buildTrunk(list) {
+  function buildTrunk(list, cull) {
     const g = new THREE.CylinderGeometry(0.5, 0.78, 1, 7, 1).translate(0, 0.5, 0);
     const mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0x7c5334 }), list.length);
     list.forEach((t, i) => {
@@ -424,18 +425,33 @@ export function createTrees(world, shared) {
     });
     mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = true; mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
+    mesh.frustumCulled = !!cull;
+    if (cull) mesh.computeBoundingSphere();
     return mesh;
   }
 
-  const eNear = expand(near), eFar = expand(far);
+  const eNear = expand(near);
   group.add(
     buildInst(eNear.round, canopyGeometry(4), canopyMat, true),
     buildInst(eNear.conifer, coniferGeometry(10), coniferMat, true),
-    buildInst(eFar.round, canopyGeometry(1), canopyMat, false),
-    buildInst(eFar.conifer, coniferGeometry(6), coniferMat, false),
-    buildTrunk(trees),
+    buildTrunk(near),
   );
+
+  // 远处的树按 6×6 分块，每块独立做视锥剔除（画面完全一致，只是少画看不见的树）
+  const CELLS = 6, cellSize = (HALF * 2) / CELLS;
+  const farRoundGeo = canopyGeometry(1), farConiferGeo = coniferGeometry(6);
+  const cells = new Map();
+  for (const t of far) {
+    const k = Math.floor((t.x + HALF) / cellSize) * 100 + Math.floor((t.z + HALF) / cellSize);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(t);
+  }
+  for (const arr of cells.values()) {
+    const e = expand(arr);
+    group.add(buildInst(e.round, farRoundGeo, canopyMat, false, true));
+    group.add(buildInst(e.conifer, farConiferGeo, coniferMat, false, true));
+    group.add(buildTrunk(arr, true));
+  }
   group.name = 'trees';
   return { group, count: trees.length, nearCount: near.length, farCount: far.length };
 }

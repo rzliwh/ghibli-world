@@ -264,22 +264,6 @@ export function buildWorld() {
       uv[k * 2] = (i + 0.5) / N; uv[k * 2 + 1] = (j + 0.5) / N;
     }
   }
-  const idx = new Uint32Array(SEG * SEG * 6);
-  let q = 0;
-  for (let j = 0; j < SEG; j++) {
-    for (let i = 0; i < SEG; i++) {
-      const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
-      idx[q++] = a; idx[q++] = c; idx[q++] = b;
-      idx[q++] = b; idx[q++] = c; idx[q++] = d;
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.computeBoundingSphere();
-
   const tMaskU = { value: tMask };
   const terrainMat = patch(new THREE.MeshLambertMaterial({ map: tColor }), {
     key: 'terrain',
@@ -309,9 +293,74 @@ export function buildWorld() {
       }
     `,
   });
-  const terrain = new THREE.Mesh(geo, terrainMat);
-  terrain.receiveShadow = true;
-  terrain.name = 'terrain';
 
-  return { heights, height, slope, groundAt, tColor, tMask, tHeight, uvScale, uvOffset, terrain };
+  // 地形按 96×96 格分块：每块共用同一份顶点缓冲，只用自己的索引，便于视锥剔除
+  const CH = 96, NCX = SEG / CH;
+  const terrainGroup = new THREE.Group();
+  terrainGroup.name = 'terrain';
+  const attrs = {
+    position: new THREE.BufferAttribute(pos, 3),
+    normal: new THREE.BufferAttribute(nor, 3),
+    uv: new THREE.BufferAttribute(uv, 2),
+  };
+  for (let cj = 0; cj < NCX; cj++) {
+    for (let ci = 0; ci < NCX; ci++) {
+      const ci2 = new Uint32Array(CH * CH * 6);
+      let qq = 0;
+      for (let j = 0; j < CH; j++) {
+        for (let i = 0; i < CH; i++) {
+          const a2 = (cj * CH + j) * N + (ci * CH + i), b2 = a2 + 1, c2 = a2 + N, d2 = c2 + 1;
+          ci2[qq++] = a2; ci2[qq++] = c2; ci2[qq++] = b2;
+          ci2[qq++] = b2; ci2[qq++] = c2; ci2[qq++] = d2;
+        }
+      }
+      let minY = 1e9, maxY = -1e9;
+      for (let j = cj * CH; j <= (cj + 1) * CH; j++) {
+        for (let i = ci * CH; i <= (ci + 1) * CH; i++) {
+          const h = heights[j * N + i];
+          if (h < minY) minY = h;
+          if (h > maxY) maxY = h;
+        }
+      }
+      const x0 = -HALF + ci * CH * CELL, z0 = -HALF + cj * CH * CELL, half = (CH * CELL) / 2;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', attrs.position);
+      g.setAttribute('normal', attrs.normal);
+      g.setAttribute('uv', attrs.uv);
+      g.setIndex(new THREE.BufferAttribute(ci2, 1));
+      g.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3(x0 + half, (minY + maxY) / 2, z0 + half),
+        Math.hypot(half, half, (maxY - minY) / 2));
+      const m = new THREE.Mesh(g, terrainMat);
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      terrainGroup.add(m);
+    }
+  }
+  const terrain = terrainGroup;
+
+  // 低精度地形：共用顶点缓冲，索引隔行隔列（三角形数降到 1/4），手机端使用
+  const S2 = SEG / 2;
+  const idx2 = new Uint32Array(S2 * S2 * 6);
+  let q2 = 0;
+  for (let j = 0; j < S2; j++) {
+    for (let i = 0; i < S2; i++) {
+      const a = (j * 2) * N + (i * 2), b = a + 2, c = a + N * 2, d = c + 2;
+      idx2[q2++] = a; idx2[q2++] = c; idx2[q2++] = b;
+      idx2[q2++] = b; idx2[q2++] = c; idx2[q2++] = d;
+    }
+  }
+  const geoLow = new THREE.BufferGeometry();
+  geoLow.setAttribute('position', attrs.position);
+  geoLow.setAttribute('normal', attrs.normal);
+  geoLow.setAttribute('uv', attrs.uv);
+  geoLow.setIndex(new THREE.BufferAttribute(idx2, 1));
+  geoLow.computeBoundingSphere();
+  const terrainLow = new THREE.Mesh(geoLow, terrainMat);
+  terrainLow.receiveShadow = true;
+  terrainLow.visible = false;
+  terrainLow.name = 'terrainLow';
+  function setLowDetail(low) { terrain.visible = !low; terrainLow.visible = low; }
+
+  return { heights, height, slope, groundAt, tColor, tMask, tHeight, uvScale, uvOffset, terrain, terrainLow, setLowDetail };
 }
