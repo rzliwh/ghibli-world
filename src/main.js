@@ -39,7 +39,7 @@ async function main() {
   await new Promise((r) => setTimeout(r, 60));
 
   const world = buildWorld();
-  scene.add(world.terrain);
+  scene.add(world.terrain, world.terrainLow);
 
   const sky = createSky(shared); scene.add(sky);
   const clouds = createClouds(shared); scene.add(clouds);
@@ -68,7 +68,10 @@ async function main() {
   // 触屏设备：隐藏漫游指南面板（左半屏移动 / 右半屏环视，自己摸索）+ 启用省电配置
   const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   let mobile = !!coarse;
-  const applyMobile = () => { document.body.classList.add('touch'); };
+  const applyMobile = () => {
+    document.body.classList.add('touch');
+    world.setLowDetail(true);
+  };
   if (mobile) applyMobile();
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' && !mobile) { mobile = true; applyMobile(); resize(); applyQuality(); }
@@ -121,7 +124,7 @@ async function main() {
     const q = Q[qi];
     grassNear.geometry.instanceCount = Math.floor(grassNear.userData.fullCount * q.g);
     grassFar.geometry.instanceCount = Math.floor(grassFar.userData.fullCount * q.g);
-    world.setLowDetail(mobile && qi >= 3);
+    world.setLowDetail(mobile);
     for (const f of [flNear5, flNear6]) f.geometry.instanceCount = Math.floor(f.userData.fullCount * Math.max(q.g, 0.5));
     post.finalMat.uniforms.uPaint.value = q.paint * (paintOn ? 1 : 0.25);
   }
