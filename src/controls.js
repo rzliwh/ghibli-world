@@ -5,6 +5,7 @@ import { HALF, HOUSE } from './world.js';
 export function createControls(camera, dom, world, teleports) {
   const st = {
     mode: 'walk', yaw: 0, pitch: 0,
+    bounds: null, groundFn: null, noFly: false, lockArrows: false, glide: null, walkSpeed: 1,
     pos: new THREE.Vector3(), vel: new THREE.Vector3(), groundY: 0,
   };
   const keys = {};
@@ -15,6 +16,7 @@ export function createControls(camera, dom, world, teleports) {
   function onKey(e, down) {
     keys[e.code] = down;
     if (!down) return;
+    if (st.noFly) return;
     if (e.code === 'KeyF') st.mode = st.mode === 'walk' ? 'fly' : 'walk';
     if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'KeyC' || e.code === 'KeyQ' || e.code === 'ControlLeft') {
       if (st.mode === 'walk') st.mode = 'fly';
@@ -30,7 +32,7 @@ export function createControls(camera, dom, world, teleports) {
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
   dom.addEventListener('pointerdown', (e) => {
-    dom.setPointerCapture?.(e.pointerId);
+    try { dom.setPointerCapture(e.pointerId); } catch (err) {}
     if (e.pointerType === 'touch' && e.clientX < window.innerWidth * 0.4 && joy.id < 0) {
       joy.id = e.pointerId; joy.sx = e.clientX; joy.sy = e.clientY; joy.x = 0; joy.y = 0;
     } else if (look.id < 0) {
@@ -66,8 +68,10 @@ export function createControls(camera, dom, world, teleports) {
 
   const fwd = new THREE.Vector3(), right = new THREE.Vector3(), wish = new THREE.Vector3();
   function update(dt) {
+    // 打开书时 ←/→ 用作翻页，上下方向键与 WASD 始终可以移动
+    const AL = st.lockArrows ? 0 : 1;
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + joy.y;
-    const r = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
+    const r = (keys.KeyD || (AL && keys.ArrowRight) ? 1 : 0) - (keys.KeyA || (AL && keys.ArrowLeft) ? 1 : 0) + joy.x;
     const up = (keys.Space || keys.KeyE ? 1 : 0) - (keys.KeyC || keys.KeyQ || keys.ControlLeft ? 1 : 0);
     const fast = keys.ShiftLeft || keys.ShiftRight;
 
@@ -83,29 +87,57 @@ export function createControls(camera, dom, world, teleports) {
     } else {
       fwd.set(-sy, 0, -cy);
       right.set(cy, 0, -sy);
-      const sp2 = 7.5 * (fast ? 2.8 : 1);
+      const sp2 = 7.5 * (fast ? 2.8 : 1) * st.walkSpeed;
       wish.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, r);
       if (wish.lengthSq() > 1) wish.normalize();
       wish.multiplyScalar(sp2);
+    }
+    // 自动滑行（打开书时退到阅读距离）：期间忽略按键输入
+    if (st.glide) {
+      const gl = st.glide;
+      gl.t += dt;
+      const kk = 1 - Math.exp(-dt * 5.5);
+      st.pos.x += (gl.x - st.pos.x) * kk;
+      st.pos.z += (gl.z - st.pos.z) * kk;
+      let dy = gl.yaw - st.yaw;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      st.yaw += dy * kk;
+      st.pitch += (gl.pitch - st.pitch) * kk;
+      st.vel.set(0, 0, 0);
+      if (gl.t > 1.0 || (Math.abs(gl.x - st.pos.x) < 0.03 && Math.abs(gl.z - st.pos.z) < 0.03 && Math.abs(dy) < 0.02)) st.glide = null;
     }
     const k = Math.min(1, dt * 9);
     st.vel.x += (wish.x - st.vel.x) * k;
     st.vel.y += (wish.y - st.vel.y) * k;
     st.vel.z += (wish.z - st.vel.z) * k;
-    st.pos.addScaledVector(st.vel, dt);
+    if (!st.glide) st.pos.addScaledVector(st.vel, dt);
 
     const lim = HALF - 40;
-    st.pos.x = Math.max(-lim, Math.min(lim, st.pos.x));
-    st.pos.z = Math.max(-lim, Math.min(lim, st.pos.z));
-
-    // 小屋碰撞（圆形推出）
-    const hx = st.pos.x - HOUSE.x, hz = st.pos.z - HOUSE.z, hd = Math.hypot(hx, hz);
-    if (hd < 7.6 && st.pos.y < HOUSE.y + 8) {
-      const s = 7.6 / (hd || 1);
-      st.pos.x = HOUSE.x + hx * s; st.pos.z = HOUSE.z + hz * s;
+    if (!st.bounds) {
+      st.pos.x = Math.max(-lim, Math.min(lim, st.pos.x));
+      st.pos.z = Math.max(-lim, Math.min(lim, st.pos.z));
     }
 
-    const g = world.groundAt(st.pos.x, st.pos.z);
+    if (st.bounds) {
+      st.pos.x = Math.max(st.bounds.minX, Math.min(st.bounds.maxX, st.pos.x));
+      st.pos.z = Math.max(st.bounds.minZ, Math.min(st.bounds.maxZ, st.pos.z));
+    }
+
+    // 小屋碰撞（按屋子朝向的矩形推出，留出门口）
+    if (!st.bounds && st.pos.y < HOUSE.y + 8) {
+      const hx = st.pos.x - HOUSE.x, hz = st.pos.z - HOUSE.z;
+      const c = Math.cos(HOUSE.rot), sn = Math.sin(HOUSE.rot);
+      let lx = hx * c - hz * sn, lz = hx * sn + hz * c;
+      const hw = 4.95, hd = 3.95;
+      if (Math.abs(lx) < hw && Math.abs(lz) < hd) {
+        if (hw - Math.abs(lx) < hd - Math.abs(lz)) lx = (lx < 0 ? -1 : 1) * hw;
+        else lz = (lz < 0 ? -1 : 1) * hd;
+        st.pos.x = HOUSE.x + lx * c + lz * sn;
+        st.pos.z = HOUSE.z - lx * sn + lz * c;
+      }
+    }
+
+    const g = st.groundFn ? st.groundFn() : world.groundAt(st.pos.x, st.pos.z);
     if (st.mode === 'walk') {
       const target = g + EYE;
       st.pos.y += (target - st.pos.y) * Math.min(1, dt * 10);

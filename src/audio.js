@@ -18,6 +18,7 @@ export function createAudio(world, controls) {
   let ctx = null, master = null, sfx = null, amb = null, revSend = null;
   let noiseBuf = null, muted = false, vol = 0.8, started = false;
   let stride = 0, foot = 0, crackT = 3, birdT = 2, clickT = 1;
+  let fireOn = false, fireT = 0;
   const layers = {};
 
   function noise(sec) {
@@ -64,6 +65,7 @@ export function createAudio(world, controls) {
     layers.ice = mk('bandpass', 1700, 0.7, amb);
     layers.icePan = panner();
     layers.ice.g.disconnect(); layers.ice.g.connect(layers.icePan); layers.icePan.connect(amb);
+    layers.fire = mk('lowpass', 360, 0.7, amb);
   }
 
   // ---------- 一次性音效 ----------
@@ -170,6 +172,41 @@ export function createAudio(world, controls) {
     }
   }
 
+  // ---------- 房间：炉火 / 翻页 / 提示音 ----------
+  function setFire(on) {
+    fireOn = on;
+    if (ctx && layers.fire) layers.fire.g.gain.setTargetAtTime(on ? 0.07 : 0, ctx.currentTime, 0.3);
+  }
+  function pageTurn() {
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    const f = filt('bandpass', 900, 0.8);
+    f.frequency.setValueAtTime(700, t);
+    f.frequency.exponentialRampToValueAtTime(3200, t + 0.16);
+    const g = gain(0);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.07, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    s.connect(f); f.connect(g); g.connect(sfx);
+    s.start(t, Math.random() * 3, 0.3);
+  }
+  function chime(soft) {
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime, base = soft ? 660 : 880;
+    for (const [mul, lv] of [[1, 0.05], [1.5, 0.03], [2, 0.015]]) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.value = base * mul;
+      const g = gain(0);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(lv, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.connect(g); g.connect(sfx);
+      const r = gain(0.6); g.connect(r); r.connect(revSend);
+      o.start(t); o.stop(t + 1.5);
+    }
+  }
+
   // ---------- 地面材质判定 ----------
   function surfaceAt(x, z, y) {
     const h = world.height(x, z);
@@ -247,6 +284,15 @@ export function createAudio(world, controls) {
     layers.ice.g.gain.setTargetAtTime(ig, t, 0.3);
     if (layers.icePan.pan) layers.icePan.pan.setTargetAtTime(px(GL.x0, GL.zEnd), t, 0.2);
 
+    // 炉火噼啪
+    if (fireOn) {
+      fireT -= dt;
+      if (fireT <= 0) {
+        fireT = 0.05 + Math.random() * 0.55;
+        burst({ type: 'bandpass', f: 1200 + Math.random() * 2200, q: 1.4, gain: 0.03 + Math.random() * 0.05, atk: 0.002, dur: 0.03 + Math.random() * 0.03 }, 1, amb);
+      }
+    }
+
     // 鸟鸣（草原/树林里，飞起来或上冰川后安静）
     birdT -= dt;
     if (birdT <= 0) {
@@ -293,7 +339,7 @@ export function createAudio(world, controls) {
   }
 
   return {
-    update, unlock, setMuted, setVolume, debugLevel,
+    update, unlock, setMuted, setVolume, debugLevel, setFire, pageTurn, chime,
     get started() { return started; },
     get muted() { return muted; },
     get volume() { return vol; },

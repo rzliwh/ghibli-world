@@ -152,5 +152,5 @@ export function createLights(scene, shared) {
     sun.target.updateMatrixWorld();
     return focus;
   }
-  return { sun, hemi, update };
+  return { sun, hemi, fill, update };
 }

@@ -21,6 +21,10 @@
   #top span { opacity: 0.7; margin-left: 8px; }
   .nohud #hud, .nohud #top { display: none; }
   .touch #hud { display: none; }
+  #fade { position: fixed; inset: 0; background: #1a1410; opacity: 0; pointer-events: none; transition: opacity 0.36s ease; z-index: 8; }
+  #roomhint { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); padding: 8px 16px; font-size: 13px;
+    opacity: 0; transition: opacity 0.6s ease; pointer-events: none; white-space: nowrap; }
+  #roomhint.show { opacity: 1; }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(#8fc4ee, #d8ecf7 60%, #a9d08a); transition: opacity 0.8s ease; z-index: 10; }
   #loading.hide { opacity: 0; pointer-events: none; }
@@ -39,9 +43,12 @@
   <div><b>Shift</b> 加速　<b>P</b> 笔触开关　<b>H</b> 隐藏面板</div>
   <div><b id="snd">点击画面开启声音</b>　<b>-</b><b>=</b> 音量</div>
   <div>传送：<b>1</b>草原 <b>2</b>栈桥 <b>3</b>湖心岛 <b>4</b>小屋 <b>5</b>冰川顶 <b>6</b>高空</div>
+  <div>走到<b>小屋门口</b>可以进屋：壁炉、书桌、四本书</div>
   <div class="dim">触屏：左半屏拖动 = 移动，右半屏拖动 = 环视</div>
 </div>
 <div id="top" class="card"><span id="mode">行走</span><span id="fps">-- FPS</span></div>
+<div id="fade"></div>
+<div id="roomhint" class="card">点击书打开 · 点击墙面或 ← → 翻页 · 点击书合上 · 走到门口离开</div>
 <div id="loading"><div class="card"><i></i><span>正在生成世界…</span></div></div>
 <script>
 window.__errs = [];

@@ -9,6 +9,7 @@ import { createHouse, createPier, createBoat, createSmoke } from './props.js';
 import { createPost } from './post.js';
 import { createControls } from './controls.js';
 import { createAudio } from './audio.js';
+import { createRoom } from './room.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -145,6 +146,72 @@ async function main() {
 
   // 音频：首次交互后解锁（浏览器自动播放策略）。触屏要在 touchend / click / pointerup 才算用户激活
   const audio = createAudio(world, controls);
+  const room = createRoom(shared, audio);
+  scene.add(room.group);
+
+  // ---------- 进出房间 ----------
+  const outsideObjs = [grassNear, grassFar, flNear5, flNear6, flFar5, flFar6, petals, trees.group, water.mesh, sky, clouds, world.terrain, world.terrainLow];
+  const lightSave = {
+    sun: lights.sun.intensity, hemi: lights.hemi.intensity, fill: lights.fill.intensity,
+    sky: lights.hemi.color.getHex(), ground: lights.hemi.groundColor.getHex(),
+  };
+  let transitioning = false, transCool = 0, wasOpen = false;
+  const $fade = $('fade'), $hint = $('roomhint');
+  function fade(to, done) {
+    $fade.style.opacity = to;
+    setTimeout(done, 380);
+  }
+  function setOutsideVisible(v) {
+    for (const o of outsideObjs) o.visible = v;
+    if (v) { world.setLowDetail(mobile); }
+    lights.sun.intensity = v ? lightSave.sun : 0.45;
+    lights.hemi.intensity = v ? lightSave.hemi : 0.95;
+    lights.fill.intensity = v ? lightSave.fill : 0.3;
+    lights.hemi.color.setHex(v ? lightSave.sky : 0xfff2dc);
+    lights.hemi.groundColor.setHex(v ? lightSave.ground : 0xf0dcbc);
+  }
+  function enterRoom() {
+    if (transitioning) return;
+    transitioning = true;
+    fade(1, () => {
+      room.setInside(true);
+      setOutsideVisible(false);
+      const s = controls.st;
+      s.mode = 'walk'; s.noFly = true; s.bounds = room.bounds; s.groundFn = () => room.floorY; s.walkSpeed = 0.42; s.glide = null;
+      s.pos.set(room.enterPos.x, room.floorY + 1.7, room.enterPos.z);
+      s.yaw = 0; s.pitch = 0; s.vel.set(0, 0, 0);
+      audio.setFire(true);
+      $hint.classList.add('show');
+      setTimeout(() => $hint.classList.remove('show'), 9000);
+      transCool = 1.5;
+      fade(0, () => { transitioning = false; });
+    });
+  }
+  function exitRoom() {
+    if (transitioning) return;
+    transitioning = true;
+    fade(1, () => {
+      room.setInside(false);
+      setOutsideVisible(true);
+      const s = controls.st;
+      s.noFly = false; s.bounds = null; s.groundFn = null; s.walkSpeed = 1; s.glide = null;
+      s.pos.set(room.exitPos.x, 0, room.exitPos.z);
+      s.yaw = room.exitYaw; s.pitch = 0; s.vel.set(0, 0, 0);
+      audio.setFire(false);
+      transCool = 1.5;
+      fade(0, () => { transitioning = false; });
+    });
+  }
+
+  // 点击：书 / 墙面
+  let pdX = 0, pdY = 0, pdT = 0, pdType = 'mouse';
+  canvas.addEventListener('pointerdown', (e) => { pdX = e.clientX; pdY = e.clientY; pdT = performance.now(); pdType = e.pointerType; });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!room.st.inside || transitioning) return;
+    if (Math.hypot(e.clientX - pdX, e.clientY - pdY) > 8 || performance.now() - pdT > 650) return;
+    const nx = (e.clientX / window.innerWidth) * 2 - 1, ny = -(e.clientY / window.innerHeight) * 2 + 1;
+    room.click(nx, ny, camera, pdType === 'touch');
+  });
   const unlock = () => {
     if (audio.unlock()) {
       const el = $('snd');
@@ -158,6 +225,10 @@ async function main() {
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyP') { paintOn = !paintOn; applyQuality(); }
     if (e.code === 'KeyH') document.body.classList.toggle('nohud');
+    if (room.st.inside && room.st.open >= 0) {
+      if (e.code === 'ArrowLeft') room.next();
+      if (e.code === 'ArrowRight') room.prev();
+    }
     if (e.code === 'KeyM') {
       audio.setMuted(!audio.muted);
       const el = $('snd');
@@ -184,6 +255,28 @@ async function main() {
     audio.update(dt);
     camera.updateMatrixWorld();
 
+    // 房间：进出触发 + 室内更新
+    transCool -= dt;
+    if (!transitioning && transCool <= 0) {
+      const hd = (p) => Math.hypot(camera.position.x - p.x, camera.position.z - p.z);
+      if (!room.st.inside) {
+        if (controls.st.mode === 'walk' && hd(room.doorOut) < 1.5) enterRoom();
+      } else if (hd(room.doorIn) < 0.75) {
+        exitRoom();
+      }
+    }
+    controls.st.lockArrows = room.st.inside && room.st.open >= 0;
+    if (room.st.inside && room.st.open >= 0 && !wasOpen) {
+      // 按屏幕宽高比算"整页刚好铺满"的距离，退到那里并正对墙面
+      const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const asp = window.innerWidth / window.innerHeight;
+      const dist = Math.min(5.4, Math.max(room.proj.halfH * 1.16 / tv, room.proj.halfW * 1.12 / (tv * asp)));
+      controls.st.glide = Object.assign(room.readSpot(dist, 1.7), { t: 0 });
+    }
+    wasOpen = room.st.inside && room.st.open >= 0;
+    room.update(dt, camera.position);
+    if (room.st.inside) lights.hemi.intensity = 0.95 * (1 - 0.35 * room.st.openT);
+
     // 相机有没有动：决定要不要重画倒影/阴影，也决定是否算"空闲"
     const moved = camera.position.distanceToSquared(lastPos) > 1e-4
       || Math.abs(camera.quaternion.dot(lastQuat)) < 0.999999;
@@ -206,6 +299,13 @@ async function main() {
     boat.rotation.x = Math.sin(t * 0.7 + 1) * 0.02;
 
     // 阴影只在焦点移动时重画；倒影只在相机移动时重画（画面无差别）
+    if (room.st.inside) {
+      renderer.shadowMap.needsUpdate = false;
+      frameNo++;
+      post.render(scene, camera);
+      $('mode').textContent = '室内';
+      return;
+    }
     const focus = lights.update(camera);
     if (focus.distanceToSquared(lastFocus) > 0.01 || frameNo % 90 === 0) {
       renderer.shadowMap.needsUpdate = true;
@@ -230,7 +330,7 @@ async function main() {
   requestAnimationFrame((t0) => { last = t0; frame(t0); });
   setTimeout(() => $('loading').classList.add('hide'), 400);
 
-  window.__wb = { scene, camera, renderer, controls, world, teleports, trees, shared, post, audio };
+  window.__wb = { scene, camera, renderer, controls, world, teleports, trees, shared, post, audio, room, enterRoom, exitRoom };
 }
 
 main().catch((e) => {
