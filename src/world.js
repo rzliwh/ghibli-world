@@ -40,9 +40,30 @@ export function pathX(z) {
   const zz = Math.min(z, 1150);
   return 30 + smoothstep(40, 170, zz) * (62 * Math.sin((zz - 40) / 150) + 34 * Math.sin(zz / 57 + 1.3));
 }
+
+// 主路左侧的向日葵花田支路：x 从左向右单调，z 做一条平缓 S 弯
+export const SIDE_PATH = { x0: pathX(258), x1: -56, z0: 258, z1: 252, halfWidth: 1.05 };
+const SIDE_ZP1 = SIDE_PATH.z0 + 24, SIDE_ZP2 = SIDE_PATH.z1 - 28;
+export function sidePathT(x) {
+  return clamp((SIDE_PATH.x0 - x) / (SIDE_PATH.x0 - SIDE_PATH.x1), 0, 1);
+}
+export function sidePathZ(x) {
+  const t = sidePathT(x), u = 1 - t;
+  return u * u * u * SIDE_PATH.z0 + 3 * u * u * t * SIDE_ZP1
+    + 3 * u * t * t * SIDE_ZP2 + t * t * t * SIDE_PATH.z1;
+}
+export function sidePathDist(x, z) {
+  if (x < SIDE_PATH.x1) return Math.hypot(x - SIDE_PATH.x1, z - SIDE_PATH.z1);
+  if (x > SIDE_PATH.x0) return Math.hypot(x - SIDE_PATH.x0, z - SIDE_PATH.z0);
+  const t = sidePathT(x), u = 1 - t;
+  const dzdt = 3 * u * u * (SIDE_ZP1 - SIDE_PATH.z0) + 6 * u * t * (SIDE_ZP2 - SIDE_ZP1) + 3 * t * t * (SIDE_PATH.z1 - SIDE_ZP2);
+  const slope = dzdt / (SIDE_PATH.x1 - SIDE_PATH.x0);
+  return Math.abs(z - sidePathZ(x)) / Math.sqrt(1 + slope * slope);
+}
 export function pathRamp(x, z) {
-  if (z < 34 || z > 1160) return 0;
-  return clamp(1 - (Math.abs(x - pathX(z)) - 1.0) / 5.0, 0, 1);
+  const main = (z < 34 || z > 1160) ? 0 : clamp(1 - (Math.abs(x - pathX(z)) - 1.0) / 5.0, 0, 1);
+  const side = clamp(1 - (sidePathDist(x, z) - SIDE_PATH.halfWidth) / 4.2, 0, 1);
+  return Math.max(main, side);
 }
 export function lakeD(x, z) {
   const lx = (x - LAKE.x) / LAKE.rx, lz = (z - LAKE.z) / LAKE.rz;
@@ -91,6 +112,12 @@ export function heightAt(x, z) {
       const pm = 1 - smoothstep(2.4, 6.5, pd);
       h += (hS - 0.12 - h) * pm * 0.9;
     }
+  }
+  // 花田支路：同样压平并略微下陷，分叉口自然融入主路
+  const sideD = sidePathDist(x, z);
+  if (sideD < 5.9) {
+    const sm = 1 - smoothstep(SIDE_PATH.halfWidth + 0.65, 5.6, sideD);
+    h += (hS - 0.12 - h) * sm * 0.9;
   }
 
   // 湖盆

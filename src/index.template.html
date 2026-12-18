@@ -25,6 +25,45 @@
   #roomhint { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); padding: 8px 16px; font-size: 13px;
     opacity: 0; transition: opacity 0.6s ease; pointer-events: none; white-space: nowrap; }
   #roomhint.show { opacity: 1; }
+  .music-open #roomhint { opacity: 0 !important; }
+  #musicPanel { position: fixed; right: 20px; top: 50%; width: 310px; padding: 16px; z-index: 7;
+    transform: translate(18px, -50%); opacity: 0; pointer-events: none; user-select: none;
+    transition: opacity 0.22s ease, transform 0.22s ease; }
+  #musicPanel.show { opacity: 1; pointer-events: auto; transform: translate(0, -50%); }
+  .music-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+  .music-eyebrow { display: block; margin-bottom: 2px; color: #8c6b45; font-size: 10px; letter-spacing: 0.16em; }
+  .music-head strong { color: #3f382e; font-family: "Songti SC", "STSong", "SimSun", serif; font-size: 19px; font-weight: 600; }
+  #musicClose { width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(91, 72, 48, 0.1);
+    color: #695b4b; font: 20px/1 system-ui, sans-serif; cursor: pointer; }
+  .track { display: flex; align-items: center; width: 100%; gap: 11px; margin: 8px 0; padding: 9px 10px; border-radius: 12px;
+    border: 1px solid rgba(109, 82, 50, 0.12); background: rgba(255, 255, 255, 0.38); color: #423b32;
+    font: inherit; text-align: left; cursor: pointer; transition: background 0.16s ease, border-color 0.16s ease; }
+  .track:hover { background: rgba(255, 255, 255, 0.68); border-color: rgba(133, 91, 43, 0.28); }
+  .track.active { background: rgba(255, 245, 220, 0.86); border-color: rgba(156, 105, 45, 0.45); }
+  .track .disc { position: relative; flex: 0 0 auto; width: 36px; height: 36px; border-radius: 50%;
+    background: repeating-radial-gradient(circle, #25211e 0 1px, #45403a 2px 3px, #171513 4px 5px);
+    box-shadow: 0 2px 7px rgba(35, 24, 14, 0.25); }
+  .track .disc::after { content: ""; position: absolute; inset: 11px; border-radius: 50%; background: #d2a14c;
+    border: 2px solid #f2cf83; box-shadow: 0 0 0 1px #5c3b1d; }
+  .track.playing .disc { animation: spinDisc 2.4s linear infinite; }
+  .track-copy { min-width: 0; flex: 1; }
+  .track-copy strong, .track-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track-copy strong { margin-bottom: 2px; font-size: 14px; }
+  .track-copy small { color: #88796b; font-size: 11px; }
+  .track-state { flex: 0 0 auto; padding: 4px 8px; border-radius: 99px; background: rgba(100, 77, 48, 0.09);
+    color: #765e43; font-size: 11px; }
+  .track.active .track-state { background: #6f4d2f; color: #fff6e3; }
+  .music-now { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; color: #706254; font-size: 11px; }
+  #musicStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #musicTime { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .music-progress { height: 4px; margin-top: 7px; overflow: hidden; border-radius: 99px; background: rgba(91, 70, 44, 0.14); }
+  #musicProgress { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #9a6432, #d6a34d); }
+  @keyframes spinDisc { to { transform: rotate(360deg); } }
+  @media (max-width: 700px) {
+    #musicPanel { left: 12px; right: 12px; top: auto; bottom: 14px; width: auto; transform: translateY(18px); }
+    #musicPanel.show { transform: translateY(0); }
+    .track { margin: 6px 0; padding: 8px 9px; }
+  }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(#8fc4ee, #d8ecf7 60%, #a9d08a); transition: opacity 0.8s ease; z-index: 10; }
   #loading.hide { opacity: 0; pointer-events: none; }
@@ -43,12 +82,30 @@
   <div><b>Shift</b> 加速　<b>P</b> 笔触开关　<b>H</b> 隐藏面板</div>
   <div><b id="snd">点击画面开启声音</b>　<b>-</b><b>=</b> 音量</div>
   <div>传送：<b>1</b>草原 <b>2</b>栈桥 <b>3</b>湖心岛 <b>4</b>小屋 <b>5</b>冰川顶 <b>6</b>高空</div>
-  <div>走到<b>小屋门口</b>可以进屋：壁炉、书桌、四本书</div>
+  <div>走到<b>小屋门口</b>可以进屋：壁炉、四本书、留声机与窗边沙发</div>
   <div class="dim">触屏：左半屏拖动 = 移动，右半屏拖动 = 环视</div>
 </div>
 <div id="top" class="card"><span id="mode">行走</span><span id="fps">-- FPS</span></div>
 <div id="fade"></div>
-<div id="roomhint" class="card">点击书打开 · 点击墙面或 ← → 翻页 · 点击书合上 · 走到门口离开</div>
+<div id="roomhint" class="card">点击书打开 · 点击墙面或 ← → 翻页 · 点击留声机点歌 · 走到门口离开</div>
+<div id="musicPanel" class="card" role="dialog" aria-label="留声机点歌册" aria-hidden="true">
+  <div class="music-head">
+    <div><span class="music-eyebrow">留声机 · 唱片点歌册</span><strong>选一张唱片</strong></div>
+    <button id="musicClose" type="button" aria-label="关闭点歌册">×</button>
+  </div>
+  <button class="track" type="button" data-track="0">
+    <span class="disc" aria-hidden="true"></span>
+    <span class="track-copy"><strong>Hey Jude</strong><small>The Beatles</small></span>
+    <span class="track-state">播放</span>
+  </button>
+  <button class="track" type="button" data-track="1">
+    <span class="disc" aria-hidden="true"></span>
+    <span class="track-copy"><strong>Yesterday Once More</strong><small>Carpenters</small></span>
+    <span class="track-state">播放</span>
+  </button>
+  <div class="music-now"><span id="musicStatus">选择一张唱片</span><span id="musicTime">0:00 / 0:00</span></div>
+  <div class="music-progress"><i id="musicProgress"></i></div>
+</div>
 <div id="loading"><div class="card"><i></i><span>正在生成世界…</span></div></div>
 <script>
 window.__errs = [];

@@ -1,4 +1,4 @@
-// 音频：全部 WebAudio 实时合成（动作音效 + 环境声床 + 简单配乐），零素材文件
+// 音频：WebAudio 环境与动作音效 + 留声机本地歌曲
 import {
   LAKE, GL, PIER, HALF, N, CELL, glacierCx, glacierHalfW, glacierSurf, glacierSurfAt, lakeD, clamp,
 } from './world.js';
@@ -13,13 +13,40 @@ const STEP = {
   sand: { type: 'lowpass', f: 650, q: 0.6, gain: 0.22, atk: 0.015, dur: 0.15, thump: 0.4 },
 };
 
+export const MUSIC_TRACKS = [
+  { title: 'Hey Jude', artist: 'The Beatles', src: '046嘿朱迪Hey Jude 甲克虫.mp3' },
+  { title: 'Yesterday Once More', artist: 'Carpenters', src: '13昨日重现(卡本特).mp3' },
+];
+
 export function createAudio(world, controls) {
   const AC = window.AudioContext || window.webkitAudioContext;
   let ctx = null, master = null, sfx = null, amb = null, revSend = null;
   let noiseBuf = null, muted = false, vol = 0.8, started = false;
   let stride = 0, foot = 0, crackT = 3, birdT = 2, clickT = 1;
   let fireOn = false, fireT = 0;
+  let musicIndex = -1, musicPlaying = false, musicListener = null;
   const layers = {};
+  const musicEls = MUSIC_TRACKS.map((track, i) => {
+    const el = new Audio();
+    el.preload = 'metadata';
+    el.src = encodeURI(track.src);
+    el.addEventListener('ended', () => {
+      if (musicIndex !== i) return;
+      musicPlaying = false; musicIndex = -1; el.currentTime = 0;
+      notifyMusic();
+    });
+    return el;
+  });
+  syncMusicOutput();
+
+  function notifyMusic() {
+    if (musicListener) musicListener(musicState());
+  }
+
+  function syncMusicOutput() {
+    const level = muted ? 0 : vol;
+    musicEls.forEach((el) => { el.volume = level; });
+  }
 
   function noise(sec) {
     const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * sec), ctx.sampleRate);
@@ -233,6 +260,9 @@ export function createAudio(world, controls) {
       return;
     }
     const t = ctx.currentTime, s = controls.st;
+    // 留声机播放时暂停整套环境音；脚步、翻书和交互反馈仍走 sfx 总线
+    amb.gain.setTargetAtTime(musicPlaying ? 0 : 0.9, t, musicPlaying ? 0.065 : 0.12);
+    sfx.gain.setTargetAtTime(1, t, 0.12);
     const speed = Math.hypot(s.vel.x, s.vel.z);
     const flying = s.mode === 'fly';
     const ground = world.groundAt(s.pos.x, s.pos.z);
@@ -263,20 +293,24 @@ export function createAudio(world, controls) {
 
     // 冰裂（站在冰上或靠近冰川时偶尔响）
     const gd = Math.hypot(s.pos.x - GL.x0, s.pos.z - GL.zEnd);
-    crackT -= dt;
-    if (crackT <= 0) {
-      crackT = 4 + Math.random() * 9;
-      if (surf === 'ice') iceCrack(0.9);
-      else if (gd < 260) iceCrack(0.55 * (1 - gd / 260) + 0.15);
+    if (!musicPlaying) {
+      crackT -= dt;
+      if (crackT <= 0) {
+        crackT = 4 + Math.random() * 9;
+        if (surf === 'ice') iceCrack(0.9);
+        else if (gd < 260) iceCrack(0.55 * (1 - gd / 260) + 0.15);
+      }
     }
     // 冰前碎冰的细碎"咔咔"声
-    clickT -= dt;
-    if (clickT <= 0 && gd < 320) {
-      clickT = 0.25 + Math.random() * 1.4;
-      const P = { type: 'bandpass', f: 1500 + Math.random() * 1100, q: 0.9, gain: 0.03, atk: 0.005, dur: 0.06 };
-      const pn = panner(); pn.pan ? (pn.pan.value = px(GL.x0, GL.zEnd)) : 0;
-      pn.connect(amb);
-      burst(P, 1 - gd / 320, amb, pn);
+    if (!musicPlaying) {
+      clickT -= dt;
+      if (clickT <= 0 && gd < 320) {
+        clickT = 0.25 + Math.random() * 1.4;
+        const P = { type: 'bandpass', f: 1500 + Math.random() * 1100, q: 0.9, gain: 0.03, atk: 0.005, dur: 0.06 };
+        const pn = panner(); pn.pan ? (pn.pan.value = px(GL.x0, GL.zEnd)) : 0;
+        pn.connect(amb);
+        burst(P, 1 - gd / 320, amb, pn);
+      }
     }
 
     // 冰前低沉的冰水声
@@ -285,7 +319,7 @@ export function createAudio(world, controls) {
     if (layers.icePan.pan) layers.icePan.pan.setTargetAtTime(px(GL.x0, GL.zEnd), t, 0.2);
 
     // 炉火噼啪
-    if (fireOn) {
+    if (fireOn && !musicPlaying) {
       fireT -= dt;
       if (fireT <= 0) {
         fireT = 0.05 + Math.random() * 0.55;
@@ -294,10 +328,12 @@ export function createAudio(world, controls) {
     }
 
     // 鸟鸣（草原/树林里，飞起来或上冰川后安静）
-    birdT -= dt;
-    if (birdT <= 0) {
-      birdT = 2.2 + Math.random() * 6;
-      if (!airborne && s.pos.y < 210 && surf !== 'ice' && gd > 180) chirp();
+    if (!musicPlaying) {
+      birdT -= dt;
+      if (birdT <= 0) {
+        birdT = 2.2 + Math.random() * 6;
+        if (!airborne && s.pos.y < 210 && surf !== 'ice' && gd > 180) chirp();
+      }
     }
 
   }
@@ -321,10 +357,57 @@ export function createAudio(world, controls) {
   function setMuted(m) {
     muted = m;
     if (master) master.gain.setTargetAtTime(muted ? 0 : vol, ctx.currentTime, 0.05);
+    syncMusicOutput();
   }
   function setVolume(v) {
     vol = clamp(v, 0, 1);
     if (master && !muted) master.gain.setTargetAtTime(vol, ctx.currentTime, 0.05);
+    syncMusicOutput();
+  }
+
+  function musicState() {
+    const el = musicIndex >= 0 ? musicEls[musicIndex] : null;
+    return {
+      index: musicIndex,
+      playing: musicPlaying,
+      paused: el ? el.paused : true,
+      volume: el ? el.volume : 0,
+      readyState: el ? el.readyState : 0,
+      error: el && el.error ? el.error.code : 0,
+      currentTime: el ? el.currentTime || 0 : 0,
+      duration: el && Number.isFinite(el.duration) ? el.duration : 0,
+    };
+  }
+
+  function toggleTrack(i) {
+    if (i < 0 || i >= musicEls.length) return;
+    unlock();
+    syncMusicOutput();
+    const el = musicEls[i];
+    if (musicIndex === i && musicPlaying) {
+      el.pause();
+      musicPlaying = false;
+      notifyMusic();
+      return;
+    }
+    if (musicIndex !== i) {
+      musicEls.forEach((m) => { m.pause(); m.currentTime = 0; });
+      musicIndex = i;
+    } else if (el.ended) {
+      el.currentTime = 0;
+    }
+    musicPlaying = true;
+    notifyMusic();
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {
+      if (musicIndex === i) { musicPlaying = false; notifyMusic(); }
+    });
+  }
+
+  function stopMusic() {
+    musicEls.forEach((el) => { el.pause(); el.currentTime = 0; });
+    musicIndex = -1; musicPlaying = false;
+    notifyMusic();
   }
 
   let dbgAn = null;
@@ -340,6 +423,8 @@ export function createAudio(world, controls) {
 
   return {
     update, unlock, setMuted, setVolume, debugLevel, setFire, pageTurn, chime,
+    MUSIC_TRACKS, toggleTrack, stopMusic, musicState,
+    setMusicListener(fn) { musicListener = fn; notifyMusic(); },
     get started() { return started; },
     get muted() { return muted; },
     get volume() { return vol; },

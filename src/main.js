@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildWorld, PIER, ISLAND, HOUSE, GL, glacierCx, glacierSurf, pathX } from './world.js';
 import { createWater } from './water.js';
-import { createGrass, createFlowers, createTrees, createPetals } from './flora.js';
+import { createGrass, createFlowers, createTrees, createSunflowers, createPetals } from './flora.js';
 import { createGlacier } from './glacier.js';
 import { createSky, createClouds, createLights } from './sky.js';
 import { createHouse, createPier, createBoat, createSmoke } from './props.js';
@@ -59,6 +59,7 @@ async function main() {
 
   const petals = createPetals(world, shared); scene.add(petals);
   const trees = createTrees(world, shared); scene.add(trees.group);
+  const sunflowers = createSunflowers(world, shared, trees.records); scene.add(sunflowers.group);
   const house = createHouse(); scene.add(house.group);
   const pier = createPier(); scene.add(pier);
   const boat = createBoat(); scene.add(boat);
@@ -150,7 +151,7 @@ async function main() {
   scene.add(room.group);
 
   // ---------- 进出房间 ----------
-  const outsideObjs = [grassNear, grassFar, flNear5, flNear6, flFar5, flFar6, petals, trees.group, water.mesh, sky, clouds, world.terrain, world.terrainLow];
+  const outsideObjs = [grassNear, grassFar, flNear5, flNear6, flFar5, flFar6, petals, trees.group, sunflowers.group, water.mesh, sky, clouds, world.terrain, world.terrainLow];
   const lightSave = {
     sun: lights.sun.intensity, hemi: lights.hemi.intensity, fill: lights.fill.intensity,
     sky: lights.hemi.color.getHex(), ground: lights.hemi.groundColor.getHex(),
@@ -177,12 +178,13 @@ async function main() {
       room.setInside(true);
       setOutsideVisible(false);
       const s = controls.st;
-      s.mode = 'walk'; s.noFly = true; s.bounds = room.bounds; s.groundFn = () => room.floorY; s.walkSpeed = 0.42; s.glide = null;
+      s.mode = 'walk'; s.noFly = true; s.bounds = room.bounds; s.blockers = room.blockers; s.groundFn = () => room.floorY; s.walkSpeed = 0.42; s.glide = null;
+      s.pose = null; s.moveLocked = false; s.eyeHeight = 1.7; s.inputActive = false; s.inputLatch = false;
       s.pos.set(room.enterPos.x, room.floorY + 1.7, room.enterPos.z);
       s.yaw = 0; s.pitch = 0; s.vel.set(0, 0, 0);
       audio.setFire(true);
       $hint.classList.add('show');
-      setTimeout(() => $hint.classList.remove('show'), 9000);
+      setTimeout(() => { if (room.st.sit === 'stand' && !room.st.music) $hint.classList.remove('show'); }, 9000);
       transCool = 1.5;
       fade(0, () => { transitioning = false; });
     });
@@ -194,7 +196,8 @@ async function main() {
       room.setInside(false);
       setOutsideVisible(true);
       const s = controls.st;
-      s.noFly = false; s.bounds = null; s.groundFn = null; s.walkSpeed = 1; s.glide = null;
+      s.noFly = false; s.bounds = null; s.blockers = null; s.groundFn = null; s.walkSpeed = 1; s.glide = null;
+      s.pose = null; s.moveLocked = false; s.eyeHeight = 1.7; s.inputActive = false; s.inputLatch = false;
       s.pos.set(room.exitPos.x, 0, room.exitPos.z);
       s.yaw = room.exitYaw; s.pitch = 0; s.vel.set(0, 0, 0);
       audio.setFire(false);
@@ -238,7 +241,7 @@ async function main() {
     if (e.code === 'Equal' || e.code === 'NumpadAdd') audio.setVolume(audio.volume + 0.1);
   });
 
-  const hideList = [grassNear, grassFar, flNear5, flNear6, flFar5, flFar6, smoke, petals];
+  const hideList = [grassNear, grassFar, flNear5, flNear6, flFar5, flFar6, smoke, petals, sunflowers.group];
   const boatY = boat.position.y;
   let last = performance.now(), acc = 0, n = 0, warm = 0, frameNo = 0;
   let lastRender = 0, lastMove = 0;
@@ -274,7 +277,7 @@ async function main() {
       controls.st.glide = Object.assign(room.readSpot(dist, 1.7), { t: 0 });
     }
     wasOpen = room.st.inside && room.st.open >= 0;
-    room.update(dt, camera.position);
+    room.update(dt, camera.position, controls.st);
     if (room.st.inside) lights.hemi.intensity = 0.95 * (1 - 0.35 * room.st.openT);
 
     // 相机有没有动：决定要不要重画倒影/阴影，也决定是否算"空闲"
@@ -330,7 +333,7 @@ async function main() {
   requestAnimationFrame((t0) => { last = t0; frame(t0); });
   setTimeout(() => $('loading').classList.add('hide'), 400);
 
-  window.__wb = { scene, camera, renderer, controls, world, teleports, trees, shared, post, audio, room, enterRoom, exitRoom };
+  window.__wb = { scene, camera, renderer, controls, world, teleports, trees, sunflowers, shared, post, audio, room, enterRoom, exitRoom };
 }
 
 main().catch((e) => {

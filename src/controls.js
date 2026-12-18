@@ -5,7 +5,8 @@ import { HALF, HOUSE } from './world.js';
 export function createControls(camera, dom, world, teleports) {
   const st = {
     mode: 'walk', yaw: 0, pitch: 0,
-    bounds: null, groundFn: null, noFly: false, lockArrows: false, glide: null, walkSpeed: 1,
+    bounds: null, blockers: null, groundFn: null, noFly: false, lockArrows: false, glide: null, walkSpeed: 1,
+    pose: null, moveLocked: false, eyeHeight: 1.7, inputActive: false, inputEdge: false, inputLatch: false,
     pos: new THREE.Vector3(), vel: new THREE.Vector3(), groundY: 0,
   };
   const keys = {};
@@ -16,6 +17,7 @@ export function createControls(camera, dom, world, teleports) {
   function onKey(e, down) {
     keys[e.code] = down;
     if (!down) return;
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE'].includes(e.code)) st.inputLatch = true;
     if (st.noFly) return;
     if (e.code === 'KeyF') st.mode = st.mode === 'walk' ? 'fly' : 'walk';
     if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'KeyC' || e.code === 'KeyQ' || e.code === 'ControlLeft') {
@@ -47,6 +49,7 @@ export function createControls(camera, dom, world, teleports) {
     } else if (e.pointerId === joy.id) {
       joy.x = Math.max(-1, Math.min(1, (e.clientX - joy.sx) / 60));
       joy.y = Math.max(-1, Math.min(1, -(e.clientY - joy.sy) / 60));
+      if (Math.hypot(joy.x, joy.y) > 0.15) st.inputLatch = true;
     }
   });
   const end = (e) => {
@@ -58,6 +61,7 @@ export function createControls(camera, dom, world, teleports) {
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function teleport(t) {
+    st.pose = null; st.moveLocked = false; st.eyeHeight = EYE; st.inputActive = false; st.inputLatch = false;
     st.pos.set(t.x, 0, t.z);
     st.yaw = t.yaw; st.pitch = t.pitch || 0;
     st.mode = t.fly ? 'fly' : 'walk';
@@ -74,6 +78,37 @@ export function createControls(camera, dom, world, teleports) {
     const r = (keys.KeyD || (AL && keys.ArrowRight) ? 1 : 0) - (keys.KeyA || (AL && keys.ArrowLeft) ? 1 : 0) + joy.x;
     const up = (keys.Space || keys.KeyE ? 1 : 0) - (keys.KeyC || keys.KeyQ || keys.ControlLeft ? 1 : 0);
     const fast = keys.ShiftLeft || keys.ShiftRight;
+    st.inputEdge = st.inputLatch;
+    st.inputActive = st.inputEdge || Math.abs(f) + Math.abs(r) + Math.abs(up) > 0.02;
+    st.inputLatch = false;
+
+    // 坐下 / 起身的镜头整体位移：期间锁定普通移动与碰撞，只做缓入缓出的姿态过渡
+    if (st.pose) {
+      const p = st.pose;
+      p.t += dt;
+      const raw = Math.min(1, p.t / p.duration);
+      const k = raw * raw * (3 - 2 * raw);
+      st.pos.set(p.fromX + (p.toX - p.fromX) * k, p.fromY + (p.toY - p.fromY) * k, p.fromZ + (p.toZ - p.fromZ) * k);
+      st.yaw = p.fromYaw + p.dyaw * k;
+      st.pitch = p.fromPitch + (p.toPitch - p.fromPitch) * k;
+      st.vel.set(0, 0, 0);
+      if (raw >= 1) {
+        st.eyeHeight = p.eyeTo; st.moveLocked = p.lockAfter; st.pose = null;
+      }
+      camera.position.copy(st.pos);
+      camera.rotation.set(st.pitch, st.yaw, 0, 'YXZ');
+      return;
+    }
+
+    // 坐姿：禁用行走和家具碰撞，仍允许鼠标/触屏环顾
+    if (st.moveLocked) {
+      st.vel.set(0, 0, 0);
+      const g = st.groundFn ? st.groundFn() : world.groundAt(st.pos.x, st.pos.z);
+      st.pos.y += (g + st.eyeHeight - st.pos.y) * Math.min(1, dt * 12);
+      camera.position.copy(st.pos);
+      camera.rotation.set(st.pitch, st.yaw, 0, 'YXZ');
+      return;
+    }
 
     const sy = Math.sin(st.yaw), cy = Math.cos(st.yaw), sp = Math.sin(st.pitch), cp = Math.cos(st.pitch);
     if (st.mode === 'fly') {
@@ -122,6 +157,18 @@ export function createControls(camera, dom, world, teleports) {
       st.pos.x = Math.max(st.bounds.minX, Math.min(st.bounds.maxX, st.pos.x));
       st.pos.z = Math.max(st.bounds.minZ, Math.min(st.bounds.maxZ, st.pos.z));
     }
+    if (st.blockers) {
+      const r = 0.24;
+      for (const b of st.blockers) {
+        if (st.pos.x <= b.minX - r || st.pos.x >= b.maxX + r || st.pos.z <= b.minZ - r || st.pos.z >= b.maxZ + r) continue;
+        const edges = [st.pos.x - (b.minX - r), (b.maxX + r) - st.pos.x, st.pos.z - (b.minZ - r), (b.maxZ + r) - st.pos.z];
+        const k = edges.indexOf(Math.min(...edges));
+        if (k === 0) st.pos.x = b.minX - r;
+        else if (k === 1) st.pos.x = b.maxX + r;
+        else if (k === 2) st.pos.z = b.minZ - r;
+        else st.pos.z = b.maxZ + r;
+      }
+    }
 
     // 小屋碰撞（按屋子朝向的矩形推出，留出门口）
     if (!st.bounds && st.pos.y < HOUSE.y + 8) {
@@ -139,7 +186,7 @@ export function createControls(camera, dom, world, teleports) {
 
     const g = st.groundFn ? st.groundFn() : world.groundAt(st.pos.x, st.pos.z);
     if (st.mode === 'walk') {
-      const target = g + EYE;
+      const target = g + st.eyeHeight;
       st.pos.y += (target - st.pos.y) * Math.min(1, dt * 10);
     } else {
       st.pos.y = Math.max(st.pos.y, g + 1.2);
